@@ -59,4 +59,6 @@ jobs:
       - name: rclone
         run: sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq rclone > /dev/null
       - name: Run
+        env:
+          GDRIVE_RCLONE_CONF: ${{ secrets.GDRIVE_RCLONE_CONF }}   # optional; the daily raw copy on Google Drive
         run: STAGEMIX_REPO_TOKEN= src/tools/snapshot/ci-run.sh "$GITHUB_WORKSPACE/work"
