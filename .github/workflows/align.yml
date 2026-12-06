@@ -1,6 +1,6 @@
 # StageMix nightly stage alignment (stagemix-ios docs/snapshot.md「對齊偏移 x/」). Separate from snapshot.yml: it reads
-# the snapshot's published v1/ on R2 and writes only its own x/ and ci-keep/align/ files. One secret, STAGEMIX_ALIGN_ENV
-# (KEY=value lines); every value is masked before anything uses it. YouTube only through the Nodaroo exit (ALIGN_PROXY);
+# the snapshot's published v1/ on R2 and writes only its own x/ and ci-keep/align/ files. Two secrets (KEY=value lines):
+# the snapshot's STAGEMIX_ENV (repo checkout, R2) and STAGEMIX_ALIGN_ENV (the egress); every value is masked first. YouTube only through the Nodaroo exit (ALIGN_PROXY);
 # ci-align.sh checks the exit's address first and never goes direct.
 name: align
 # Started by the stagemix-cron Worker (cron/, ALIGN_ON) at UTC 12 and 18 with the production max; by hand for tests.
@@ -26,24 +26,37 @@ jobs:
     runs-on: macos-15   # StageCore's Aligner is vDSP and the decode AVFoundation: macOS only
     timeout-minutes: 90  # build ~5 min, 40 downloads at most ~15 min with the 4-9 s pauses; a stuck run ends here
     steps:
-      - name: Unpack secret
+      - name: Unpack secrets
         env:
-          BLOB: ${{ secrets.STAGEMIX_ALIGN_ENV }}
+          BLOB: ${{ secrets.STAGEMIX_ENV }}
+          ALIGN_BLOB: ${{ secrets.STAGEMIX_ALIGN_ENV }}
           INPUT_MAX: ${{ github.event.inputs.max }}
           INPUT_DRY: ${{ github.event.inputs.dry }}
         run: |
-          [ -n "$BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
-          keys='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX|ALIGN_PROXY|ALIGN_EGRESS_IP)=.+$'
+          [ -n "$BLOB" ] || { echo "STAGEMIX_ENV is not set"; exit 1; }
+          [ -n "$ALIGN_BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
+          # STAGEMIX_ENV is the snapshot's secret (repo-level, read here, never changed): every value it allows is
+          # masked, only the repo checkout and R2 ones are exported. STAGEMIX_ALIGN_ENV: the egress only.
+          snap='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX|YOUTUBE_API_KEY|KVCC_CFG_TOKEN)=.+$'
+          need='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX)=.+$'
+          egress='^(ALIGN_PROXY|ALIGN_EGRESS_IP)=.+$'
           # Mask every value first, then export: the other way round a value would show once in the log.
           # Escaped as workflow-command data (%, CR, LF), or the runner would register a different string.
+          mask() {
+            while IFS= read -r line; do
+              [[ "$line" =~ $2 ]] || continue
+              v=${line#*=}; v=${v//%/%25}; v=${v//$'\r'/%0D}
+              echo "::add-mask::$v"
+            done <<< "$1"
+          }
+          mask "$BLOB" "$snap"
+          mask "$ALIGN_BLOB" "$egress"
           while IFS= read -r line; do
-            [[ "$line" =~ $keys ]] || continue
-            v=${line#*=}; v=${v//%/%25}; v=${v//$'\r'/%0D}
-            echo "::add-mask::$v"
+            [[ "$line" =~ $need ]] && echo "$line" >> "$GITHUB_ENV"
           done <<< "$BLOB"
           while IFS= read -r line; do
-            [[ "$line" =~ $keys ]] && echo "$line" >> "$GITHUB_ENV"
-          done <<< "$BLOB"
+            [[ "$line" =~ $egress ]] && echo "$line" >> "$GITHUB_ENV"
+          done <<< "$ALIGN_BLOB"
           m="$INPUT_MAX"; [[ "$m" =~ ^[0-9]{1,3}$ ]] || m=1
           d="$INPUT_DRY"; [ "$d" = 0 ] || d=1   # anything but an explicit 0 is a dry run
           echo "ALIGN_MAX=$m" >> "$GITHUB_ENV"
