@@ -91,7 +91,7 @@ jobs:
           unset BLOB ALIGN_BLOB
           m="$INPUT_MAX"; [[ "$m" =~ ^[0-9]{1,3}$ ]] || m=1
           d="$INPUT_DRY"; [ "$d" = 0 ] || d=1   # anything but an explicit 0 is a dry run
-          ref="${INPUT_REF:-main}"; [[ "$ref" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo "bad ref"; exit 1; }
+          ref="${INPUT_REF:-main}"; [[ "$ref" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$ ]] || { echo "bad ref"; exit 1; }
           echo "max $m, dry $d, ref $ref"
           # stagemix-ios at that ref; the token only in this git call's header, never in a remote URL or config file.
           auth=$(printf 'x-access-token:%s' "$STAGEMIX_REPO_TOKEN" | base64 | tr -d '\n')
