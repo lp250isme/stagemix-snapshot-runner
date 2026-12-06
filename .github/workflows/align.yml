@@ -1,6 +1,7 @@
 # StageMix nightly stage alignment (stagemix-ios docs/snapshot.md「對齊偏移 x/」). Separate from snapshot.yml: it reads
 # the snapshot's published v1/ on R2 and writes only its own x/ and ci-keep/align/ files. Two secrets (KEY=value lines):
-# the snapshot's STAGEMIX_ENV (repo checkout, R2) and STAGEMIX_ALIGN_ENV (the egress); every value is masked first. YouTube only through the Nodaroo exit (ALIGN_PROXY);
+# the snapshot's STAGEMIX_ENV (repo checkout, R2) and STAGEMIX_ALIGN_ENV (the egress), read only in the Run step and
+# masked first. YouTube only through the Nodaroo exit (ALIGN_PROXY);
 # ci-align.sh checks the exit's address first and never goes direct.
 name: align
 # Started by the stagemix-cron Worker (cron/, ALIGN_ON) at UTC 12 and 18 with the production max; by hand for tests.
@@ -26,48 +27,10 @@ jobs:
     runs-on: macos-15   # StageCore's Aligner is vDSP and the decode AVFoundation: macOS only
     timeout-minutes: 90  # build ~5 min, 40 downloads at most ~15 min with the 4-9 s pauses; a stuck run ends here
     steps:
-      - name: Unpack secrets
-        env:
-          BLOB: ${{ secrets.STAGEMIX_ENV }}
-          ALIGN_BLOB: ${{ secrets.STAGEMIX_ALIGN_ENV }}
-          INPUT_MAX: ${{ github.event.inputs.max }}
-          INPUT_DRY: ${{ github.event.inputs.dry }}
-        run: |
-          [ -n "$BLOB" ] || { echo "STAGEMIX_ENV is not set"; exit 1; }
-          [ -n "$ALIGN_BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
-          # STAGEMIX_ENV is the snapshot's secret (repo-level, read here, never changed): every value it allows is
-          # masked, only the repo checkout and R2 ones are exported. STAGEMIX_ALIGN_ENV: the egress only.
-          snap='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX|YOUTUBE_API_KEY|KVCC_CFG_TOKEN)=.+$'
-          need='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX)=.+$'
-          egress='^(ALIGN_PROXY|ALIGN_EGRESS_IP)=.+$'
-          # Mask every value first, then export: the other way round a value would show once in the log.
-          # Escaped as workflow-command data (%, CR, LF), or the runner would register a different string.
-          mask() {
-            while IFS= read -r line; do
-              [[ "$line" =~ $2 ]] || continue
-              v=${line#*=}; v=${v//%/%25}; v=${v//$'\r'/%0D}
-              echo "::add-mask::$v"
-            done <<< "$1"
-          }
-          mask "$BLOB" "$snap"
-          mask "$ALIGN_BLOB" "$egress"
-          while IFS= read -r line; do
-            [[ "$line" =~ $need ]] && echo "$line" >> "$GITHUB_ENV"
-          done <<< "$BLOB"
-          while IFS= read -r line; do
-            [[ "$line" =~ $egress ]] && echo "$line" >> "$GITHUB_ENV"
-          done <<< "$ALIGN_BLOB"
-          m="$INPUT_MAX"; [[ "$m" =~ ^[0-9]{1,3}$ ]] || m=1
-          d="$INPUT_DRY"; [ "$d" = 0 ] || d=1   # anything but an explicit 0 is a dry run
-          echo "ALIGN_MAX=$m" >> "$GITHUB_ENV"
-          echo "DRY=$d" >> "$GITHUB_ENV"
-          echo "max $m, dry $d"
+      # The runner repo itself (align-requirements.txt). No secret is in any step before Run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.STAGEMIX_REPO }}
-          token: ${{ env.STAGEMIX_REPO_TOKEN }}
-          ref: ${{ github.event.inputs.ref || 'main' }}
-          path: src
+          path: runner
           persist-credentials: false
       - name: Xcode
         run: |
@@ -82,8 +45,10 @@ jobs:
         run: |
           command -v rclone > /dev/null || brew install -q rclone
           rclone version | head -1
+          # yt-dlp, yt-dlp-ejs, certifi: the app's versions, hash-checked wheels, nothing else.
           python3 -m venv "$RUNNER_TEMP/yt"
-          "$RUNNER_TEMP/yt/bin/pip" install -q --disable-pip-version-check "yt-dlp[default]"
+          "$RUNNER_TEMP/yt/bin/pip" install -q --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
+            -r runner/align-requirements.txt
           echo "YTDLP=$RUNNER_TEMP/yt/bin/yt-dlp" >> "$GITHUB_ENV"
       # yt-dlp needs a JS runtime and its solver scripts (yt-dlp-ejs) for YouTube's challenges: node, explicitly. No
       # YouTube request here (no URL): only yt-dlp's own startup report. Anything missing = stop before the run.
@@ -92,11 +57,49 @@ jobs:
           node --version
           [ "$(node -e 'console.log([1,2,3].map(x => x * 2).join(","))')" = "2,4,6" ] || { echo "node does not run"; exit 1; }
           out=$("$YTDLP" -v --ignore-config --js-runtimes node 2>&1 || true)
-          echo "$out" | grep -E '^\[debug\] (yt-dlp version|JS runtimes|Optional libraries)' | sed -E 's/Optional libraries: .*(yt_dlp_ejs-[^ ,]*).*/Optional libraries: … \1 …/'
+          echo "$out" | grep -E '^\[debug\] (yt-dlp version|JS runtimes|Optional libraries)'
           echo "$out" | grep -qE '^\[debug\] JS runtimes: .*node-[0-9]' || { echo "yt-dlp does not see node"; exit 1; }
           echo "$out" | grep -qE '^\[debug\] Optional libraries: .*yt_dlp_ejs-[0-9]' || { echo "yt-dlp-ejs missing"; exit 1; }
-          echo "ALIGN_JS_RUNTIME=node" >> "$GITHUB_ENV"
+      # The secrets exist only in this step's shell: STAGEMIX_ENV (the snapshot's; repo checkout and R2) and
+      # STAGEMIX_ALIGN_ENV (the egress only). Every value is masked before anything uses it.
       - name: Run
+        env:
+          BLOB: ${{ secrets.STAGEMIX_ENV }}
+          ALIGN_BLOB: ${{ secrets.STAGEMIX_ALIGN_ENV }}
+          INPUT_MAX: ${{ github.event.inputs.max }}
+          INPUT_DRY: ${{ github.event.inputs.dry }}
+          INPUT_REF: ${{ github.event.inputs.ref }}
         run: |
-          flag=(); [ "$DRY" = 1 ] && flag=(--no-publish)
-          STAGEMIX_REPO_TOKEN= src/tools/snapshot/ci-align.sh "$RUNNER_TEMP/align" ${flag[@]+"${flag[@]}"}
+          [ -n "$BLOB" ] || { echo "STAGEMIX_ENV is not set"; exit 1; }
+          [ -n "$ALIGN_BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
+          snap='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX|YOUTUBE_API_KEY|KVCC_CFG_TOKEN)=.+$'
+          need='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX)=.+$'
+          egress='^(ALIGN_PROXY|ALIGN_EGRESS_IP)=.+$'
+          # Mask every value first, then use it: the other way round a value would show once in the log.
+          # Escaped as workflow-command data (%, CR, LF), or the runner would register a different string.
+          mask() {
+            while IFS= read -r line; do
+              [[ "$line" =~ $2 ]] || continue
+              v=${line#*=}; v=${v//%/%25}; v=${v//$'\r'/%0D}
+              echo "::add-mask::$v"
+            done <<< "$1"
+          }
+          mask "$BLOB" "$snap"
+          mask "$ALIGN_BLOB" "$egress"
+          while IFS= read -r line; do [[ "$line" =~ $need ]] && export "$line"; done <<< "$BLOB"
+          while IFS= read -r line; do [[ "$line" =~ $egress ]] && export "$line"; done <<< "$ALIGN_BLOB"
+          unset BLOB ALIGN_BLOB
+          m="$INPUT_MAX"; [[ "$m" =~ ^[0-9]{1,3}$ ]] || m=1
+          d="$INPUT_DRY"; [ "$d" = 0 ] || d=1   # anything but an explicit 0 is a dry run
+          ref="${INPUT_REF:-main}"; [[ "$ref" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || { echo "bad ref"; exit 1; }
+          echo "max $m, dry $d, ref $ref"
+          # stagemix-ios at that ref; the token only in this git call's header, never in a remote URL or config file.
+          auth=$(printf 'x-access-token:%s' "$STAGEMIX_REPO_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          git init -q src
+          git -C src -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 "https://github.com/$STAGEMIX_REPO" "$ref"
+          git -C src checkout -q FETCH_HEAD
+          unset auth STAGEMIX_REPO_TOKEN STAGEMIX_REPO
+          echo "stagemix-ios $(git -C src rev-parse --short HEAD)"
+          flag=(); [ "$d" = 1 ] && flag=(--no-publish)
+          ALIGN_MAX="$m" ALIGN_JS_RUNTIME=node src/tools/snapshot/ci-align.sh "$RUNNER_TEMP/align" ${flag[@]+"${flag[@]}"}

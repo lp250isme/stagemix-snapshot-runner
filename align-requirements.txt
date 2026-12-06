@@ -1,0 +1,6 @@
+# yt-dlp for align.yml, the same set and versions the StageMix app vendors (stagemix-ios scripts/vendor-python-packages.sh).
+# pip install --require-hashes --no-deps --only-binary=:all: -r align-requirements.txt; to move on, change the versions
+# and the sha256 of each wheel together.
+yt-dlp==2026.12.6 --hash=sha256:68889fa4cd4a5fc89487cd0c53bb7e33ec1ec8213df249604a6a6bb7adde1992
+yt-dlp-ejs==0.9.0 --hash=sha256:26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b
+certifi==2026.10.23 --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1
