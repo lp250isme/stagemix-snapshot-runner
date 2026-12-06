@@ -22,16 +22,19 @@ async function dispatch(env, workflow, inputs) {
 
 export default {
   async scheduled(event, env) {
-    try {
-      await snapshot(event, env);
-    } finally {
-      // Its own request, whatever the snapshot dispatch did (the align run reads the last published v1/).
-      const hour = new Date(event.scheduledTime).getUTCHours();
-      if (ALIGN_ON && ALIGN_HOURS.includes(hour)) {
+    // Two separate requests: the align one goes whatever the snapshot one did (it reads the last published v1/). Both
+    // errors are logged; the snapshot's is the one thrown.
+    let snapErr = null, alignErr = null;
+    try { await snapshot(event, env); } catch (e) { snapErr = e; console.error("snapshot:", e.message); }
+    const hour = new Date(event.scheduledTime).getUTCHours();
+    if (ALIGN_ON && ALIGN_HOURS.includes(hour)) {
+      try {
         const r = await dispatch(env, "align.yml", { max: ALIGN_MAX, dry: "0" });
         if (r.status !== 204) throw new Error(`align dispatch ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      }
+      } catch (e) { alignErr = e; console.error("align:", e.message); }
     }
+    if (snapErr) throw snapErr;
+    if (alignErr) throw alignErr;
   },
 };
 
