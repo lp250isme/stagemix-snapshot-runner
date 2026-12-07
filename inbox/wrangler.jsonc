@@ -1,0 +1,16 @@
+{
+  "name": "stagemix-inbox",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": false,
+  "routes": [{ "pattern": "stagemix-inbox.kvcc.me", "custom_domain": true }],
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "stagemix-data" }],
+  // Per-IP limit (no KV); namespace_id is unique in the account.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "6501", "simple": { "limit": 60, "period": 60 } }],
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+  // secrets: INBOX_KEY (the app's shared key), PREFIX (the snapshot's path segment in the bucket)
+}
