@@ -3,8 +3,8 @@
 const BUDGET = { 6: "2500", 12: "6400" }; // 14:37 / 20:37 Taipei full runs; the rest: new uploads only
 
 // The nightly stage alignment (align.yml), a separate workflow: dispatched after the snapshot at these hours, with the
-// production max. Off until the manual test runs pass; flip ALIGN_ON to start it.
-const ALIGN_ON = false;
+// production max. On since 2026-12-07 (manual runs max 2 and 5 passed: runs 47728613148, 47729162308).
+const ALIGN_ON = true;
 const ALIGN_HOURS = [12, 18];
 const ALIGN_MAX = "40";
 
