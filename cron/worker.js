@@ -6,7 +6,7 @@ const BUDGET = { 6: "2500", 12: "6400" }; // 14:37 / 20:37 Taipei full runs; the
 // production max. On since 2026-12-07 (manual runs max 2 and 5 passed: runs 47728613148, 47729162308).
 const ALIGN_ON = true;
 const ALIGN_HOURS = [12, 18];
-const ALIGN_MAX = "40";
+const ALIGN_MAX = "all"; // no count cap (kv 2026-12-07): each run downloads for 4.5 h or until the first block
 
 async function dispatch(env, workflow, inputs) {
   return fetch(`https://api.github.com/repos/lp250isme/stagemix-snapshot-runner/actions/workflows/${workflow}/dispatches`, {
