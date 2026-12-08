@@ -4,7 +4,10 @@ const BUDGET = { 6: "2500", 12: "6400" }; // 14:37 / 20:37 Taipei full runs; the
 
 // The nightly stage alignment (align.yml), a separate workflow: dispatched after the snapshot at these hours, with the
 // production max. On since 2026-12-07 (manual runs max 2 and 5 passed: runs 47728613148, 47729162308).
-const ALIGN_ON = true;
+// Off since 2026-12-08: Nodaroo shut down and GitHub's runners are blocked; the align runs nightly on kv's Air through
+// peter (stagemix-ios tools/snapshot/air-align.sh), which shares the R2 state: never both at once. On again with a new
+// cloud exit (taking turns with the Air).
+const ALIGN_ON = false;
 const ALIGN_HOURS = [12, 18];
 const ALIGN_MAX = "all"; // no count cap (kv 2026-12-07): each run downloads for 4.5 h or until the first block
 
