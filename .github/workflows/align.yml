@@ -1,8 +1,8 @@
 # StageMix nightly stage alignment (stagemix-ios docs/snapshot.md「對齊偏移 x/」). Separate from snapshot.yml: it reads
 # the snapshot's published v1/ on R2 and writes only its own x/ and ci-keep/align/ files. Two secrets (KEY=value lines):
 # the snapshot's STAGEMIX_ENV (repo checkout, R2) and STAGEMIX_ALIGN_ENV (the egress), read only in the Run step and
-# masked first. YouTube only through the Nodaroo exit (ALIGN_PROXY);
-# ci-align.sh checks the exit's address first and never goes direct.
+# masked first. Exit (input `exit`): direct = the runner's own address, no proxy (default since 2026-12-08: Nodaroo
+# shut down); proxy = STAGEMIX_ALIGN_ENV's ALIGN_PROXY, whose address ci-align.sh checks first.
 name: align
 # Started by the stagemix-cron Worker (cron/, ALIGN_ON) at UTC 12 and 18 with the production max; by hand for tests.
 on:
@@ -17,6 +17,9 @@ on:
       ref:
         description: "stagemix-ios ref to run"
         default: "main"
+      exit:
+        description: "direct = the runner's own address; proxy = STAGEMIX_ALIGN_ENV's ALIGN_PROXY"
+        default: "direct"
 permissions:
   contents: read
 concurrency:
@@ -69,9 +72,11 @@ jobs:
           INPUT_MAX: ${{ github.event.inputs.max }}
           INPUT_DRY: ${{ github.event.inputs.dry }}
           INPUT_REF: ${{ github.event.inputs.ref }}
+          INPUT_EXIT: ${{ github.event.inputs.exit }}
         run: |
           [ -n "$BLOB" ] || { echo "STAGEMIX_ENV is not set"; exit 1; }
-          [ -n "$ALIGN_BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
+          exitmode="${INPUT_EXIT:-direct}"; [ "$exitmode" = proxy ] || exitmode=direct
+          [ "$exitmode" = direct ] || [ -n "$ALIGN_BLOB" ] || { echo "STAGEMIX_ALIGN_ENV is not set"; exit 1; }
           snap='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX|YOUTUBE_API_KEY|KVCC_CFG_TOKEN)=.+$'
           need='^(STAGEMIX_REPO|STAGEMIX_REPO_TOKEN|R2_ACCOUNT_ID|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|SNAPSHOT_PREFIX)=.+$'
           egress='^(ALIGN_PROXY|ALIGN_EGRESS_IP)=.+$'
@@ -87,13 +92,17 @@ jobs:
           mask "$BLOB" "$snap"
           mask "$ALIGN_BLOB" "$egress"
           while IFS= read -r line; do [[ "$line" =~ $need ]] && export "$line"; done <<< "$BLOB"
-          while IFS= read -r line; do [[ "$line" =~ $egress ]] && export "$line"; done <<< "$ALIGN_BLOB"
+          if [ "$exitmode" = proxy ]; then
+            while IFS= read -r line; do [[ "$line" =~ $egress ]] && export "$line"; done <<< "$ALIGN_BLOB"
+          else
+            export ALIGN_PROXY=direct ALIGN_EXIT=gha   # its own cooldown file in R2 (egress-gha.json)
+          fi
           unset BLOB ALIGN_BLOB
           # all: no count cap (kv 2026-12-07); the run's time and the first block are the limits.
           daily=80; m="$INPUT_MAX"; [ "$m" = all ] && m=100000 daily=100000; [[ "$m" =~ ^([0-9]{1,3}|100000)$ ]] || m=1
           d="$INPUT_DRY"; [ "$d" = 0 ] || d=1   # anything but an explicit 0 is a dry run
           ref="${INPUT_REF:-main}"; [[ "$ref" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$ ]] || { echo "bad ref"; exit 1; }
-          echo "max $m, dry $d, ref $ref"
+          echo "max $m, dry $d, ref $ref, exit $exitmode"
           # stagemix-ios at that ref; the token only in this git call's header, never in a remote URL or config file.
           auth=$(printf 'x-access-token:%s' "$STAGEMIX_REPO_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$auth"
