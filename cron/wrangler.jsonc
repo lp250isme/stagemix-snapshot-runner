@@ -3,7 +3,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
-  "triggers": { "crons": ["7 3,6,9,11,13,15,18 * * *"] },
+  "preview_urls": false,
+  "triggers": { "crons": [] },
   "observability": { "enabled": true }
   // secret GH_TOKEN: fine-grained token, this repo only, Actions read and write
 }
